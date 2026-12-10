@@ -75,41 +75,27 @@ public class TodoRepository {
         }
     }
 
-    public Todo update(long id, String title, boolean completed) throws Exception
-    {
-
-        Connection connection = null;
-
-        String sql = """
-            UPDATE todos
-            SET title = ?, completed = ?
-            WHERE id = ?
-            """;
-
+    // One request = one connection. This used to run the UPDATE and then call
+    // findById(), which borrowed a SECOND connection while still holding the first.
+    // With 5 concurrent updates every connection was held and every request waited
+    // for another one: a deadlock. RETURNING gives back the updated row in the same
+    // query, so only one connection is ever needed.
+    public Todo update(long id, String title, boolean completed) throws Exception {
+        Connection c = null;
         try {
-
-            connection = pool.getConnection();
-
-            try (PreparedStatement statement =
-                         connection.prepareStatement(sql)) {
-
-                statement.setString(1, title);
-                statement.setBoolean(2, completed);
-                statement.setLong(3, id);
-
-                int rowsUpdated =
-                        statement.executeUpdate();
-
-                if (rowsUpdated == 0) {
-                    return null;
+            c = pool.getConnection();
+            try (PreparedStatement s = c.prepareStatement(
+                    "UPDATE todos SET title = ?, completed = ? WHERE id = ? RETURNING id,title,completed")) {
+                s.setString(1, title);
+                s.setBoolean(2, completed);
+                s.setLong(3, id);
+                try (ResultSet r = s.executeQuery()) {
+                    if (!r.next()) return null; // no row with this id
+                    return new Todo(r.getLong("id"), r.getString("title"), r.getBoolean("completed"));
                 }
-
-                return findById(id);
             }
-
         } finally {
-
-            pool.releaseConnection(connection);
+            pool.releaseConnection(c);
         }
     }
 }
