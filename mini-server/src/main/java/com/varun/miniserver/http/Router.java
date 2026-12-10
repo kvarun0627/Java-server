@@ -2,6 +2,8 @@ package com.varun.miniserver.http;
 
 import com.varun.miniserver.controller.TodoController;
 
+import java.sql.SQLTimeoutException;
+
 public class Router {
     private final TodoController c;
 
@@ -23,6 +25,12 @@ public class Router {
                 return c.updateTodo(id, r.getBody());
             }
             return new HttpResponse(404, "Not Found", "{\"error\":\"Route not found\"}");
+        }
+        catch (SQLTimeoutException e)
+        {
+            // Pool exhausted: tell the client to retry instead of hanging.
+            System.out.println("Rejecting " + r.getMethod() + " " + r.getPath() + ": " + e.getMessage());
+            return new HttpResponse(503, "Service Unavailable", "{\"error\":\"Server busy, try again\"}");
         }
         catch (Exception e)
         {
